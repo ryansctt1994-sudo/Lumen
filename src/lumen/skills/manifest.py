@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 @dataclass(frozen=True)
@@ -47,10 +47,28 @@ class SkillManifest:
     def manifest_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
 
-    def validate_for_candidate(self) -> None:
+    # Levels above the project's standing (E2) must be backed by evidence,
+    # not asserted by the manifest's author (CE-8).
+    SELF_ASSERTABLE_LEVELS = frozenset({"E0", "E1", "E2"})
+
+    def unsigned_hash(self) -> str:
+        body = self.to_dict()
+        body["signature"] = None
+        return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+    def validate_for_candidate(self, signature_verifier: Optional[Callable[[str, str], bool]] = None) -> None:
         if not self.name.strip():
             raise ValueError("skill name is required")
         if not self.version.strip():
             raise ValueError("skill version is required")
         if self.evidence_level not in {"E0", "E1", "E2", "E3", "E4", "E5"}:
             raise ValueError(f"invalid evidence_level: {self.evidence_level}")
+        if self.evidence_level not in self.SELF_ASSERTABLE_LEVELS:
+            if not self.signature or signature_verifier is None:
+                raise ValueError(f"evidence_level {self.evidence_level} needs a verified signature")
+            try:
+                ok = signature_verifier(self.unsigned_hash(), self.signature) is True
+            except Exception:
+                ok = False
+            if not ok:
+                raise ValueError(f"evidence_level {self.evidence_level} signature did not verify")

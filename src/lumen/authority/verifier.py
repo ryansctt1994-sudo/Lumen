@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from lumen.receipt import Receipt
+from lumen.replay import replay_ledger
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,18 @@ class WeaverVerifier:
             return self.fails_closed("policy version mismatch")
         if replay_report.get("valid") is not True:
             return self.fails_closed("replay failed")
+        # CE-1: never take a caller's word for the replay. Re-derive it from
+        # the ledger the report names and require the two to agree.
+        if not isinstance(replay_report.get("path"), str) or not replay_report["path"]:
+            return self.fails_closed("replay report names no ledger")
+        try:
+            fresh = replay_ledger(replay_report["path"], replay_report.get("checkpoint"))
+        except (OSError, ValueError, TypeError):
+            return self.fails_closed("ledger replay failed")
+        if fresh.get("valid") is not True or any(
+            fresh.get(key) != replay_report.get(key) for key in ("entry_count", "last_hash")
+        ):
+            return self.fails_closed("replay report does not match its ledger")
         last_hash = replay_report.get("last_hash")
         if not isinstance(last_hash, str) or len(last_hash) != 64 or any(
             char not in "0123456789abcdef" for char in last_hash

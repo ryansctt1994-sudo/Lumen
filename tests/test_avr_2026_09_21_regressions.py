@@ -224,6 +224,11 @@ def test_ce8_high_evidence_level_with_fake_signature_is_refused():
     check(raises(ValueError, manifest.validate_for_candidate,
                  signature_verifier=lambda digest, sig: False),
           "E3+ with a signature the verifier rejects must be refused")
+    unsigned = SkillManifest(name="s", version="1", description="", inputs=[], outputs=[],
+                             evidence_level="E4")
+    check(raises(ValueError, unsigned.validate_for_candidate,
+                 signature_verifier=lambda digest, sig: True),
+          "E3+ with no signature must be refused even by a permissive verifier")
 
 
 def test_ce8_low_evidence_level_and_verified_signature_pass():
