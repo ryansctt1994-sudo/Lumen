@@ -81,9 +81,14 @@ def test_negative_control_forged_replay_report_is_not_an_attested_witness(tmp_pa
         proposal_payload=claim, admissibility_result="VETO",
         replay_result="PASS", verifier_id="self",
     )
-    # Claim-level 'authorized' refers ONLY to admissible local evidence:
-    # it neither executes nor permits the underlying action.
+    # Changed for LUMEN-AVR-2026-09-21 CE-1: the verifier now re-derives the
+    # replay from the ledger the report names, so a hand-built report that
+    # names no ledger is refused instead of accepted as local evidence.
     forged = {"valid": True, "last_hash": event["hash"]}
     result = WeaverVerifier().verify(claim, receipt, forged)
-    assert result.authorized is True
-    assert result.authority_level == "EVIDENCE_ONLY"
+    assert result.authorized is False
+    assert result.authority_level == "NONE"
+    # The honest replay of the same log still authorizes, as local evidence only.
+    honest = WeaverVerifier().verify(claim, receipt, replay_ledger(log))
+    assert honest.authorized is True
+    assert honest.authority_level == "EVIDENCE_ONLY"

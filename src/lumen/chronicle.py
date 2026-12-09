@@ -50,8 +50,24 @@ class Chronicle:
         return number
 
     @classmethod
-    def _scan_history(cls, path: str | Path) -> tuple[Optional[str], int]:
-        """Validate before accepting a persisted head. No external trust claimed."""
+    def _scan_history(cls, path: str | Path, expected: Optional[Dict[str, Any]] = None) -> tuple[Optional[str], int]:
+        """Validate before accepting a persisted head.
+
+        Without ``expected`` no external trust is claimed: a valid prefix of a
+        chain, or a consistently rewritten chain, scans clean (CE-3). With a
+        checkpoint held outside the ledger (``{"count": n, "tip": hash}``), the
+        n-th record must carry that tip, so truncation and rewrites below the
+        checkpoint fail. Growth after the checkpoint is allowed.
+        """
+        if expected is not None:
+            if (not isinstance(expected, dict) or not isinstance(expected.get("count"), int)
+                    or isinstance(expected.get("count"), bool) or expected["count"] < 0):
+                raise ValueError("malformed Chronicle checkpoint")
+            if expected["count"] == 0:
+                if expected.get("tip") is not None:
+                    raise ValueError("malformed Chronicle checkpoint")
+            elif not isinstance(expected.get("tip"), str) or re.fullmatch(r"[0-9a-f]{64}", expected["tip"]) is None:
+                raise ValueError("malformed Chronicle checkpoint")
         previous: Optional[str] = None
         count = 0
         with Path(path).open("r", encoding="utf-8") as handle:
@@ -78,6 +94,10 @@ class Chronicle:
                     raise ValueError("Chronicle record digest mismatch")
                 previous = entry["hash"]
                 count += 1
+                if expected is not None and count == expected["count"] and previous != expected["tip"]:
+                    raise ValueError("Chronicle history diverges from checkpoint")
+        if expected is not None and count < expected["count"]:
+            raise ValueError("Chronicle history shorter than checkpoint")
         return previous, count
 
     def _resume(self) -> None:
@@ -132,12 +152,23 @@ class Chronicle:
             return entry
 
     @classmethod
-    def verify(cls, path: str | Path) -> bool:
+    def verify(cls, path: str | Path, expected: Optional[Dict[str, Any]] = None) -> bool:
         try:
-            cls._scan_history(path)
+            cls._scan_history(path, expected)
             return True
         except (OSError, UnicodeError, ValueError, TypeError, OverflowError):
             return False
+
+    @classmethod
+    def checkpoint(cls, path: str | Path) -> Dict[str, Any]:
+        """Return ``{"count", "tip"}`` for a verified ledger.
+
+        A checkpoint only helps if it is kept somewhere the ledger's writer
+        cannot change (another custodian, a public log); kept beside the
+        ledger, it rolls back with it.
+        """
+        tip, count = cls._scan_history(path)
+        return {"count": count, "tip": tip}
 
     def read_all(self) -> Iterator[Dict[str, Any]]:
         if not self.path.exists():

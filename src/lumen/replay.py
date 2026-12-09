@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .chronicle import Chronicle
 
 
-def replay_ledger(path: str | Path) -> Dict[str, Any]:
-    """Replay a Chronicle ledger and return a compact verification report."""
+def replay_ledger(path: str | Path, expected: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Replay a Chronicle ledger and return a compact verification report.
+
+    ``expected`` is an optional checkpoint held outside the ledger (CE-3).
+    """
     ledger_path = Path(path)
-    valid = Chronicle.verify(ledger_path)
+    valid = Chronicle.verify(ledger_path, expected)
     count = 0
     last_hash = None
 
@@ -27,4 +30,5 @@ def replay_ledger(path: str | Path) -> Dict[str, Any]:
         "entry_count": count,
         "last_hash": last_hash,
         "authority": "NONE" if not valid else "EVIDENCE_ONLY",
+        "checkpoint": expected,
     }
